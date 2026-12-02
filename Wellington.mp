@@ -30332,10 +30332,11 @@ EndLevel=1
 CityIdx=133
 RoadID=12965
 RouteParam=2,0,0,0,0,0,0,0,0,0,0,0
-Data0=(-41.13068,175.04434),(-41.13336,175.04670)
+Data0=(-41.13068,175.04434),(-41.13295,175.04634),(-41.13336,175.04670)
 Nod1=0,6702,0
-Nod2=1,6721,0
-Numbers1=0,O,1,33,E,2,34
+Nod2=2,6721,0
+Numbers1=0,O,1,31,E,2,32
+Numbers2=1,O,33,41,E,32,36
 [END]
 
 ;linzid=1800141
@@ -129000,7 +129001,7 @@ Nod3=5,60896,0
 Nod4=9,6557,0
 Numbers1=0,O,1,17,E,2,20
 Numbers2=4,N,-1,-1,N,-1,-1
-Numbers3=5,O,19,39,E,22,46
+Numbers3=5,O,19,39,E,24,46
 [END]
 
 ;linzid=1792758
@@ -364304,19 +364305,6 @@ Nod1=0,60906,0
 Nod2=3,60905,0
 [END]
 
-;linzid=3085671
-[POLYLINE]
-Type=0x6
-Label=Pukeruru Lane
-EndLevel=1
-CityIdx=133
-RoadID=38153
-RouteParam=1,0,0,0,0,0,0,0,0,0,0,0
-Data0=(-41.12907,175.03545),(-41.12908,175.03585)
-Nod1=0,60895,0
-Nod2=1,24641,0
-[END]
-
 ;linzid=3085670
 [POLYLINE]
 Type=0x6
@@ -364328,19 +364316,7 @@ RouteParam=1,0,0,0,0,0,0,0,0,0,0,0
 Data0=(-41.12934,175.03543),(-41.12907,175.03545)
 Nod1=0,60896,0
 Nod2=1,60895,0
-[END]
-
-;linzid=3085671
-[POLYLINE]
-Type=0x6
-Label=Pukeruru Lane
-EndLevel=1
-CityIdx=133
-RoadID=38155
-RouteParam=1,0,0,0,0,0,0,0,0,0,0,0
-Data0=(-41.12905,175.03510),(-41.12907,175.03545)
-Nod1=0,60897,0
-Nod2=1,60895,0
+Numbers1=0,N,-1,-1,E,4,4
 [END]
 
 ;linzid=3085672
@@ -368442,6 +368418,22 @@ Nod1=0,26266,0
 Nod2=3,26265,0
 Numbers1=0,E,10,6,E,16,16
 Numbers2=1,E,18,20,N,-1,-1
+[END]
+
+;linzid=3085671
+[POLYLINE]
+Type=0x6
+Label=Pukeruru Lane
+EndLevel=1
+CityIdx=133
+RoadID=38155
+RouteParam=1,0,0,0,0,0,0,0,0,0,0,0
+Data0=(-41.12905,175.03510),(-41.12907,175.03545),(-41.12908,175.03585)
+Nod1=0,60897,0
+Nod2=1,60895,0
+Nod3=2,24641,0
+Numbers1=0,O,13,21,O,9,1
+Numbers2=1,E,26,18,E,4,14
 [END]
 
 ;@FILE,"C:\Users\Gary\nzopengps\Numbers\Wellington-numbers.gdb",1,".\Numbers\Wellington-numbers.gdb"

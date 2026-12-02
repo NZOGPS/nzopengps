@@ -1,4 +1,4 @@
-Start = 2026-11-23 13:21:22 +1300
+Start = 2026-11-30 01:00:33 +1300
 #############################
 
 0 LINZ ids are missing from NZOGPS Southland
@@ -10,5 +10,5 @@ Start = 2026-11-23 13:21:22 +1300
 0 Number range ids are missing from NZOGPS Southland
 #############################
 
-Finish = 2026-11-23 13:21:23 +1300
-Processing time = 1.4148341
+Finish = 2026-11-30 01:00:35 +1300
+Processing time = 1.282476

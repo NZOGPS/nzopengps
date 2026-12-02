@@ -412,3 +412,4 @@ sufi=1030000047681	RIVERBANK RD		Halcombe (Manawatu-Wanganui, NZ)
 1030000045411	Breakwater Rd	Otane(Hawke's Bay,NZ)	2019/06/21 13:35	-39.971550,176.639020
 1030000050575	Hendy Rd	Matemateaonga(Taranaki,NZ)	2022/01/12 13:51	-39.392420,174.548490
 1030000045772	Waitiri Rd	Matemateaonga(Taranaki,NZ)	2022/01/12 13:52	-39.401330,174.567470
+1030000045779	Whakaihuwaka Rd	Whanganui National Park(Manawatu-Wanganui,NZ)	2026/11/25 11:09	-39.358150,174.968170

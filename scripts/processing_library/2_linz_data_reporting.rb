@@ -82,11 +82,11 @@ def pre_processing()
 
 		if (line =~ /^\[END(.*)/) then
 			if linzid && street_name then
-				@linz_file_ids[linzid] = "#{street_name}\t#{first_lat},#{first_lon}"
+				@linz_file_ids[linzid] = "#{street_name}\t#{'%.6f' % first_lat},#{'%.6f' % first_lon}"
 				#print "set linzid #{linzid} - #{numbid} - #{street_name}\n"
 			end
 			if numbid && street_name then
-				@linz_file_num_ids[numbid] = "#{street_name}\t#{first_lat},#{first_lon}"
+				@linz_file_num_ids[numbid] = "#{street_name}\t#{'%.6f' % first_lat},#{'%.6f' % first_lon}"
 				@linz_file_num_id_ids[numbid] = "#{linzid}"
 				#print "set numbid #{numbid} - #{street_name} - #{linzid}\n"
 			end

@@ -206,7 +206,6 @@ sub do_polyline{
 	my $sparseok = ""; #20
 	my @numarray;
 	my @nodarray;
-	my $i;
 
 	while (<>){
 		if (/^Type=(.*)$/)         { $type = $1 };
@@ -244,7 +243,7 @@ sub do_polyline{
 			}
 		}
 		if (/^\[END\]$/)	{ #end of def - collect everything up and exit
-			for  $i (@label) {
+			for my $i (@label) {
 				$i=~s/~\[0x[[:xdigit:]]+\]/SH/ if defined($i);
 			}
 			parsenums(\@numarray,@numbers);
@@ -271,7 +270,6 @@ sub do_poi {
 	my @coords;
 	my @x;	#9
 	my @y;	#10
-	my $i;
 
 	while (<>){
 		if (/^Type=(.*)$/)         { $type = $1 };
@@ -321,16 +319,16 @@ sub dump_id2 {
 	my @y = @{$road[10]};
 	my $roadname = $road[2][0];
 	my $i;
-		
+
 	if ( $roadname eq ""){
 		$roadname = "unnamed";
 	}
-	for $i (1..2) {
+	for my $i (1..2) {
 		if ($road[2][$i]){
 			$roadname .= " / " . $road[2][$i];
 		}
 	} 
-	
+
 	if ( $nodn2 < 0 ){
 		print "Road is $roadname, Line $road[7], Coord is\t$x[$nodno],$y[$nodno]\n";
 	} else {
@@ -340,22 +338,19 @@ sub dump_id2 {
 
 
 sub id_check {
-	my $road;
 	my $cmt;
 	my @lines;
-	my $line;
 	my $autonum;
 	my $ancnt;
 	my $noancnt;
-	my $i;
-	
+
 	# parse comments, and...
 	print "Check for valid sufis/linzids...\n";
-	for $road (@roads) {
+	for my $road (@roads) {
 		$cmt = $$road[0];
 		@lines = split/\n/,$cmt;
 		$autonum = 0;
-		for $line (@lines){
+		for my $line (@lines){
 #			print "comment line is: $line\n";
 
 			if ($line=~/^sufi([23]?)=(\d+)/) {
@@ -445,7 +440,7 @@ sub id_check {
 
 
 		if ($$road[18][0]==-1){
-			for $i (2..$maxlbl){
+			for my $i (2..$maxlbl){
 				if ($$road[18][$i-1]!=-1){
 					print "Warning: linzid$i is set, but linzid is not\n";
 					dump_id2($road,0,-1);
@@ -454,7 +449,7 @@ sub id_check {
 		}
 
 		if ($$road[8][0]==-1){
-			for $i (2..$maxlbl){
+			for my $i (2..$maxlbl){
 				if ($$road[8][$i-1]!=-1){
 					print "Warning: sufi$i is set, but sufi is not\n";
 					dump_id2($road,0,-1);
@@ -471,12 +466,11 @@ sub sort_by_id {
 	#must call id_check first to populate sufi & linzid field
 	my $sufi;
 	my $linzid;
-	my $idn;
 	my $i = 0;
 	
 	if ($debug{'sbid'}){print "Sort By ID\n"};
 	for my $road (@roads) {
-		for $idn (0..$maxlbl-1){
+		for my $idn (0..$maxlbl-1){
 			$sufi = $$road[8][$idn];
 			$linzid = $$road[18][$idn];
 			if (($idn == 0) || ($sufi!=-1)){ 
@@ -523,23 +517,24 @@ sub nolinzidset {
 }
 
 sub write_city_sql {
-	my $cityidx;
 	my @vals;
 	my $citynam;
 	my $citycty;
 	my $tablename = $basefile.'_cities';
 	my $ldr = ' ';
-	open(SQLFILE, '>', "${tablename}.sql") or die "can't create sql file\n";
-	print SQLFILE "DROP TABLE IF EXISTS ${tablename};\n";
-	print SQLFILE "CREATE TABLE ${tablename} (\"cityid\"  int PRIMARY KEY,\n";
-	print SQLFILE "\"label\" varchar(100),\n";
-	print SQLFILE "\"city\" varchar(30),\n";
-	print SQLFILE "\"rgnidx\" integer,\n";
-	print SQLFILE "\"stbound\" geometry(Polygon,4167));\n";
-	print SQLFILE "INSERT INTO ${tablename} ";
-	print SQLFILE "(\"cityid\",\"label\",\"city\",\"rgnidx\")";
-	print SQLFILE " VALUES \n";
-	for $cityidx (keys %cities){
+	my $sqlfile;
+
+	open($sqlfile, '>', "${tablename}.sql") or die "can't create sql file\n";
+	print $sqlfile "DROP TABLE IF EXISTS ${tablename};\n";
+	print $sqlfile "CREATE TABLE ${tablename} (\"cityid\"  int PRIMARY KEY,\n";
+	print $sqlfile "\"label\" varchar(100),\n";
+	print $sqlfile "\"city\" varchar(30),\n";
+	print $sqlfile "\"rgnidx\" integer,\n";
+	print $sqlfile "\"stbound\" geometry(Polygon,4167));\n";
+	print $sqlfile "INSERT INTO ${tablename} ";
+	print $sqlfile "(\"cityid\",\"label\",\"city\",\"rgnidx\")";
+	print $sqlfile " VALUES \n";
+	for my $cityidx (keys %cities){
 		@vals = @{$cities{$cityidx}};
 		# print "city $cityidx - $vals[0] - $vals[1] - $vals[2]\n";
 		$citynam = $vals[1];
@@ -549,13 +544,12 @@ sub write_city_sql {
 		} else {
 			$citycty ='\'\'';
 		}
-		print SQLFILE "$ldr($cityidx,'$citynam',$citycty,$vals[0])\n";
+		print $sqlfile "$ldr($cityidx,'$citynam',$citycty,$vals[0])\n";
 		$ldr =',';
 	}
-	print SQLFILE ";\n";
+	print $sqlfile ";\n";
 }
 sub write_poly_sql {
-	my $poly;
 	my @x;
 	my @y;
 	my @xi;
@@ -566,16 +560,18 @@ sub write_poly_sql {
 	my $ldr = ' ';
 	my $id = 1;
 	my $tablename = $basefile.'_polys';
-	open(SQLFILE, '>', "${tablename}.sql") or die "can't create sql file\n";
-	print SQLFILE "DROP TABLE IF EXISTS ${tablename};\n";
-	print SQLFILE "CREATE TABLE ${tablename} (\"polyid\"  int PRIMARY KEY,\n";
-	print SQLFILE "\"label\" varchar(100),\n";
-	print SQLFILE "\"type\" varchar(10));\n";
-	print SQLFILE "SELECT AddGeometryColumn('','${tablename}','the_geom','4167','POLYGON',2);\n";
-	print SQLFILE "INSERT INTO ${tablename} ";
-	print SQLFILE "(\"polyid\",\"label\",\"type\",the_geom)";
-	print SQLFILE " VALUES \n ";
-	for $poly (@polys){
+	my $sqlfile;
+
+	open($sqlfile, '>', "${tablename}.sql") or die "can't create sql file\n";
+	print $sqlfile "DROP TABLE IF EXISTS ${tablename};\n";
+	print $sqlfile "CREATE TABLE ${tablename} (\"polyid\"  int PRIMARY KEY,\n";
+	print $sqlfile "\"label\" varchar(100),\n";
+	print $sqlfile "\"type\" varchar(10));\n";
+	print $sqlfile "SELECT AddGeometryColumn('','${tablename}','the_geom','4167','POLYGON',2);\n";
+	print $sqlfile "INSERT INTO ${tablename} ";
+	print $sqlfile "(\"polyid\",\"label\",\"type\",the_geom)";
+	print $sqlfile " VALUES \n ";
+	for my $poly (@polys){
 		@x = @{$$poly[5]};
 		@y = @{$$poly[6]};
 
@@ -587,29 +583,28 @@ sub write_poly_sql {
 			$areaname = '';
 		}
 
-		print SQLFILE "$ldr($id,'$areaname','$$poly[1]',";
-		print SQLFILE "ST_GeomFromText('POLYGON((";
+		print $sqlfile "$ldr($id,'$areaname','$$poly[1]',";
+		print $sqlfile "ST_GeomFromText('POLYGON((";
 		while (@x){
 			@xi = @{pop @x};
 			@yi = @{pop @y};
 			for ($i=0;$i<=$#xi;$i++){
-				print SQLFILE "$yi[$i] $xi[$i],";
+				print $sqlfile "$yi[$i] $xi[$i],";
 			}
-			print SQLFILE "$yi[0] $xi[0]"; # close polygon
+			print $sqlfile "$yi[0] $xi[0]"; # close polygon
 			if (@x){
-				print SQLFILE "),("
+				print $sqlfile "),("
 			}
 		}
-		print SQLFILE "))',4167))\n";
+		print $sqlfile "))',4167))\n";
 		$ldr = ','; #leading char is , after first line
 		$id++;
 	}
-	print SQLFILE ";\n";
+	print $sqlfile ";\n";
 }
 
 sub write_line_sql {
 	my $debug = 0;
-	my $road;
 	my @x;
 	my @y;
 	my @nums;
@@ -621,31 +616,38 @@ sub write_line_sql {
 	my $jmax;
 	my $first = 1;
 	my $tablename = "${basefile}_numberlines";
-	open( SQLFILE, '>', "${tablename}.sql") or die "can't create sql file\n";
-	print SQLFILE "DROP TABLE  IF EXISTS ${tablename};\n";
-	print SQLFILE "CREATE TABLE ${tablename} (";
-	print SQLFILE "gid serial PRIMARY KEY,\n";
-	print SQLFILE "roadid integer,\n";
-	print SQLFILE "label varchar(100),\n";
-	print SQLFILE "type varchar(10),\n";
-	print SQLFILE "linzid integer,\n";
-	print SQLFILE "linznumbid integer,\n";
-	print SQLFILE "cityidx integer,\n";
-	print SQLFILE "sparseok varchar(30),\n";
-	print SQLFILE "nnum integer,\n";
-	print SQLFILE "ltype character(1),\n";
-	print SQLFILE "lstart integer,\n";
-	print SQLFILE "lend integer,\n";
-	print SQLFILE "rtype character(1),\n";
-	print SQLFILE "rstart integer,\n";
-	print SQLFILE "rend integer,\n";
-	print SQLFILE "the_geom geometry(LineString,4167));\n";
+	my $sqlfile;
 
-	print SQLFILE "INSERT INTO ${tablename} ";
-	print SQLFILE "(roadid,label,type,linzid,linznumbid,cityidx,sparseok,nnum,ltype,\"lstart\",\"lend\",\"rtype\",\"rstart\",\"rend\",the_geom)";
-	print SQLFILE " VALUES \n";
+	open( $sqlfile, '>', "${tablename}.sql") or die "can't create sql file\n";
+	print $sqlfile "DROP TABLE  IF EXISTS ${tablename};\n";
+	print $sqlfile "CREATE TABLE ${tablename} (";
+	print $sqlfile "gid serial PRIMARY KEY,\n";
+	print $sqlfile "roadid integer,\n";
+	print $sqlfile "label varchar(100),\n";
+	print $sqlfile "type varchar(10),\n";
+	print $sqlfile "linzid integer,\n";
+	print $sqlfile "linznumbid integer,\n";
+	print $sqlfile "cityidx integer,\n";
+	print $sqlfile "sparseok varchar(30),\n";
+	print $sqlfile "nnum integer,\n";
+	print $sqlfile "ltype character(1),\n";
+	print $sqlfile "lstart integer,\n";
+	print $sqlfile "lend integer,\n";
+	print $sqlfile "rtype character(1),\n";
+	print $sqlfile "rstart integer,\n";
+	print $sqlfile "rend integer,\n";
+	print $sqlfile "the_geom geometry(LineString,4167));\n";
 
-	for $road (@roads){
+	print $sqlfile "INSERT INTO ${tablename} ";
+	print $sqlfile "(roadid,label,type,linzid,linznumbid,cityidx,sparseok,nnum,ltype,\"lstart\",\"lend\",\"rtype\",\"rstart\",\"rend\",the_geom)";
+	print $sqlfile " VALUES \n";
+
+	for my $road (
+		sort {
+			($$a[5]    // 999999999 )<=> ($$b[5] // 999999999) ||
+			($$a[2][0] // '') cmp ($$b[2][0] // '')
+		} @roads ) {
+
 #		$debug = $$road[5] ~~ [388,1586,38790,614,27604]; # comment/uncomment for debugging, numbers are roadids to debug
 		next if !defined($$road[5]); #ignore non-routing lines 
 		@x = @{$$road[9]};
@@ -675,31 +677,30 @@ sub write_line_sql {
 				print STDERR "road is $$road[5] i is $i\n";
 				print STDERR Dumper @nums;
 			}
-			print SQLFILE "$ldr('$$road[5]','$rdname','$$road[1]','$$road[18][0]','$$road[19]',$cityidx,'$$road[20]','$i',";
+			print $sqlfile "$ldr('$$road[5]','$rdname','$$road[1]','$$road[18][0]','$$road[19]',$cityidx,'$$road[20]','$i',";
 			$ldr = ','; #leading char is , after first line
 			for ($j=1;$j<7;$j++){
-				print SQLFILE "'$nums[$i][$j]'";
+				print $sqlfile "'$nums[$i][$j]'";
 				if ($j<6){
-					print SQLFILE ",";
+					print $sqlfile ",";
 				}
 			}
-			print SQLFILE ",ST_GeomFromText('LINESTRING(";
+			print $sqlfile ",ST_GeomFromText('LINESTRING(";
 			# for geom
 			$jmax = $i==$#nums?$#x:$nums[$i+1][0];
 			for ($j=$nums[$i][0];$j<=$jmax;$j++){
-				print SQLFILE "$y[$j] $x[$j]";
+				print $sqlfile "$y[$j] $x[$j]";
 				if ($j<$jmax){
-					print SQLFILE ",";
+					print $sqlfile ",";
 				}
 			}
-			print SQLFILE ")',4167))\n";
+			print $sqlfile ")',4167))\n";
 		}
 	}
-	print SQLFILE ";\n";
+	print $sqlfile ";\n";
 }
 
 sub write_poi_sql {
-	my $poi;
 	my @x;
 	my @y;
 	my @nums;
@@ -713,25 +714,31 @@ sub write_poi_sql {
 	my $ldr = ' ';
 	my $first = 1;
 	my $tablename = "${basefile}_pois";
+	my $sqlfile;
 
-	open( SQLFILE, '>', "${tablename}.sql") or die "can't create sql file\n";
-	print SQLFILE "DROP TABLE  IF EXISTS ${tablename};\n";
-	print SQLFILE "CREATE TABLE ${tablename} (";
-	print SQLFILE "\"gid\" serial PRIMARY KEY,\n";
-	print SQLFILE "\"label\" varchar(100),\n";
-	print SQLFILE "\"type\" varchar(10),\n";
-	print SQLFILE "\"iscity\" varchar(10),\n";
-	print SQLFILE "\"endlevel\" varchar(10),\n";
-	print SQLFILE "\"phone\" varchar(100),\n";
-	print SQLFILE "\"streetdesc\" varchar(100),\n";
-	print SQLFILE "\"cityidx\" integer,\n";
-	print SQLFILE "the_geom geometry(Point,4167));\n";
+	open( $sqlfile, '>', "${tablename}.sql") or die "can't create sql file\n";
+	print $sqlfile "DROP TABLE  IF EXISTS ${tablename};\n";
+	print $sqlfile "CREATE TABLE ${tablename} (";
+	print $sqlfile "\"gid\" serial PRIMARY KEY,\n";
+	print $sqlfile "\"label\" varchar(100),\n";
+	print $sqlfile "\"type\" varchar(10),\n";
+	print $sqlfile "\"iscity\" varchar(10),\n";
+	print $sqlfile "\"endlevel\" varchar(10),\n";
+	print $sqlfile "\"phone\" varchar(100),\n";
+	print $sqlfile "\"streetdesc\" varchar(100),\n";
+	print $sqlfile "\"cityidx\" integer,\n";
+	print $sqlfile "the_geom geometry(Point,4167));\n";
 
-	print SQLFILE "INSERT INTO ${tablename} ";
-	print SQLFILE "(\"label\",\"type\",iscity,endlevel,phone,streetdesc,cityidx,the_geom)";
-	print SQLFILE " VALUES \n";
+	print $sqlfile "INSERT INTO ${tablename} ";
+	print $sqlfile "(\"label\",\"type\",iscity,endlevel,phone,streetdesc,cityidx,the_geom)";
+	print $sqlfile " VALUES \n";
 
-	for $poi (@pois){
+	for my $poi (
+		sort {
+			($$a[4]    // 999999 )<=> ($$b[4] // 999999) ||
+			($$a[2][0] // '') cmp ($$b[2][0] // '')
+		} @pois )
+	{
 		@x = @{$$poi[9]};
 		@y = @{$$poi[10]};
 		if (defined ($$poi[2][0])){
@@ -771,14 +778,14 @@ sub write_poi_sql {
 			$streetdesc = '';
 		}
 
-		print SQLFILE "$ldr('$poiname','$$poi[1]','$iscity','$endlevel','$phone','$streetdesc',$cityidx";
+		print $sqlfile "$ldr('$poiname','$$poi[1]','$iscity','$endlevel','$phone','$streetdesc',$cityidx";
 		$ldr = ','; #leading char is , after first line
-		print SQLFILE ",ST_GeomFromText('POINT(";
+		print $sqlfile ",ST_GeomFromText('POINT(";
 		# for geom
-		print SQLFILE "$y[0] $x[0]";
-		print SQLFILE ")',4167))\n"
+		print $sqlfile "$y[0] $x[0]";
+		print $sqlfile ")',4167))\n"
 	}
-	print SQLFILE ";\n";
+	print $sqlfile ";\n";
 }
 
 sub do_help {

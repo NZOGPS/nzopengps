@@ -3,12 +3,12 @@ use warnings;
 no warnings 'recursion';
 use feature qw "switch say";
 use Carp qw(shortmess);
-use List::Util qw(max min);
+use List::Util qw(max min first);
 no if $] >= 5.018, warnings => "experimental::smartmatch";
 use File::Basename;
 use File::Spec;
 use Cwd;
-use Getopt::Std;
+use Getopt::Long;
 use Data::Dumper;
 use Time::Piece;
 use Time::HiRes qw(gettimeofday tv_interval time);
@@ -35,25 +35,40 @@ my $isborder;
 my %nodsleft;
 my @noddata;
 my @restrictions;
+my %nocore;
 my %noreturn;
 my %restrictbynod;
 my %slownodes;
 my %nowayback;
+my %noexpectedroute;
+my $gpxfile;
 
 my %csvroadname;
 my %csv_x;
 my %csv_y;
 
+my $colourcnt = 0;
+my @colours = (
+	'Black',
+	'DarkRed',
+	'DarkGreen',
+	'DarkYellow',
+	'DarkBlue',
+	'DarkMagenta',
+	'DarkCyan',
+	'LightGray',
+	'DarkGray',
+	'Red',
+	'Green',
+	'Yellow',
+	'Blue',
+	'Magenta',
+	'Cyan',
+	'White');
+
 my %debug = (
 	sbid			=> 0,
 	dumpid3			=> 0,
-	OEZCheck		=> 0,	# 1 or linzid or regex e.g '3063230|1830369'
-	OEZCheck1s		=> 0,
-	overlaperr		=> 0, #1801950,	# 1 or linzid or regex e.g '3063230|1830369'
-	olcheck			=> 0, #1801950,	# 1 or linzid or regex e.g '3063230|1830369'
-	ol1side			=> 0, #1801950,	# 1 or linzid or regex e.g '3063230|1830369'
-	ol1numtype		=> 0, #1801950,	# 1 or linzid or regex e.g '3063230|1830369'
-	rdoverlap		=> 0,
 	readfile		=> 0,
 	routecheck		=> 0,
 	lnidcheck		=> 0,	# >0 is basic >1 is dump
@@ -62,10 +77,11 @@ my %debug = (
 	numberedid0		=> 0,
 	rblvlchk		=> 0,
 	numpresent		=> 0,
+	emit_GPXtrk		=> 0,
 	traverse_route	=> 0,
 );
 
-my %cmdopts=();
+my %cmdopts=(gpx => '*',linzid => 1,);
 
 my %roadtype = (
 	1 => "Major Hwy",
@@ -621,78 +637,6 @@ sub dump_by_id{
 }
 
 
-sub routing_check {
-	my @routeprm;
-	my $diri;
-	my $dirr;
-	my $roundabout;
-	my $motorway;
-	my $walkway;
-	my $speed7;
-
-	print "Check correct routing: roundabouts 1-way, walkways=no cars, motorways=no bikes/peds, no speed 7\n";
-	for my $roadhp(@roadsh) {
-		if ($debug{'routecheck'}){ print sprintf "in routing_check. Road is %s\n", $roadhp->{label}[0] ? $roadhp->{label}[0] : "(unnamed)"}
-
-		$motorway   = (oct($roadhp->{type})==0x1);
-		$walkway    = (oct($roadhp->{type})==0x16);
-		$roundabout = (oct($roadhp->{type})==0xc);
-
-		if ( defined $roadhp->{routeparam}) { 
-			if ($debug{'routecheck'}){ print sprintf "routing_check: it has routing\n"}
-			@routeprm = split /,/,$roadhp->{routeparam};
-			$speed7 =(oct($routeprm[0])==0x7);
-			$dirr = $routeprm[2];
-		} else {
-			undef $dirr;
-			undef $speed7;
-		}
-
-		$diri = $roadhp->{dirindic};
-
-		if ($diri and !$dirr) {
-			print "Warning - road has dirindicator set, but routing is not one-way\n";
-			dump_id3($roadhp,0,-1); 
-			print "\n";
-		}
-		if ($dirr and !$diri) {
-			print "Warning - road has one-way routing but dirindicator is not set\n";
-			dump_id3($roadhp,0,-1); 
-			print "\n";
-		}
-
-		if ($speed7) {
-			print "Warning - road has no speed limit (speed 7) set\n";
-			dump_id3($roadhp,0,-1); 
-			print "\n";
-		}
-
-		next if !$motorway and !$walkway and !$roundabout;
-		if ($roundabout) {
-			if (!$dirr and !$diri){
-				print "Error - roundabout does not have both dirindicator and one-way routing set\n";
-				dump_id3($roadhp,0,-1); 
-				print "\n";
-			}
-		}
-		if ($motorway) { 
-			if (!$routeprm[9] or !$routeprm[10]){
-				print "Error - Motorway allows Pedestrians or Bikes\n";
-				dump_id3($roadhp,0,-1); 
-				print "\n";
-			}
-		}
-		if ($walkway) { 
-			if (!$routeprm[4] or !$routeprm[5] or !$routeprm[6] or !$routeprm[7] or !$routeprm[8] or !$routeprm[11]){
-				print "Error - Walkway allows Vehicles\n";
-				dump_id3($roadhp,0,-1); 
-				print "\n";
-			}
-		}
-	}	
-}
-
-
 sub dump_by_roadid {
 	my $rid = shift;
 	my $all = ! defined $rid;
@@ -765,6 +709,89 @@ sub dump_by_roadid {
 		}
 	}
 }
+
+sub dump_nodarray{
+	my $na = shift;
+
+	for my $nod (@$na){
+		for my $v(@$nod){
+			print "\t$v";
+		}
+		print "\n";
+	}
+}
+
+sub routing_check {
+	my @routeprm;
+	my $diri;
+	my $dirr;
+	my $roundabout;
+	my $motorway;
+	my $walkway;
+	my $speed7;
+
+	print "Check correct routing: roundabouts 1-way, walkways=no cars, motorways=no bikes/peds, no speed 7\n";
+	for my $roadhp(@roadsh) {
+		if ($debug{'routecheck'}){ print sprintf "in routing_check. Road is %s\n", $roadhp->{label}[0] ? $roadhp->{label}[0] : "(unnamed)"}
+
+		$motorway   = (oct($roadhp->{type})==0x1);
+		$walkway    = (oct($roadhp->{type})==0x16);
+		$roundabout = (oct($roadhp->{type})==0xc);
+
+		if ( defined $roadhp->{routeparam}) { 
+			if ($debug{'routecheck'}){ print sprintf "routing_check: it has routing\n"}
+			@routeprm = split /,/,$roadhp->{routeparam};
+			$speed7 =(oct($routeprm[0])==0x7);
+			$dirr = $routeprm[2];
+		} else {
+			undef $dirr;
+			undef $speed7;
+		}
+
+		$diri = $roadhp->{dirindic};
+
+		if ($diri and !$dirr) {
+			print "Warning - road has dirindicator set, but routing is not one-way\n";
+			dump_id3($roadhp,0,-1); 
+			print "\n";
+		}
+		if ($dirr and !$diri) {
+			print "Warning - road has one-way routing but dirindicator is not set\n";
+			dump_id3($roadhp,0,-1); 
+			print "\n";
+		}
+
+		if ($speed7) {
+			print "Warning - road has no speed limit (speed 7) set\n";
+			dump_id3($roadhp,0,-1); 
+			print "\n";
+		}
+
+		next if !$motorway and !$walkway and !$roundabout;
+		if ($roundabout) {
+			if (!$dirr and !$diri){
+				print "Error - roundabout does not have both dirindicator and one-way routing set\n";
+				dump_id3($roadhp,0,-1); 
+				print "\n";
+			}
+		}
+		if ($motorway) { 
+			if (!$routeprm[9] or !$routeprm[10]){
+				print "Error - Motorway allows Pedestrians or Bikes\n";
+				dump_id3($roadhp,0,-1); 
+				print "\n";
+			}
+		}
+		if ($walkway) { 
+			if (!$routeprm[4] or !$routeprm[5] or !$routeprm[6] or !$routeprm[7] or !$routeprm[8] or !$routeprm[11]){
+				print "Error - Walkway allows Vehicles\n";
+				dump_id3($roadhp,0,-1); 
+				print "\n";
+			}
+		}
+	}	
+}
+
 
 sub rbout_level_check {
 	my @nods;
@@ -929,6 +956,7 @@ sub read_file {
 	my $latlon;
 	my $xval;
 	my $yval;
+	my $zval;
 	my $label;
 	my $maxdiff = 0.0001;
 	my @chunks;
@@ -966,7 +994,7 @@ sub read_file {
 		$latlon = shift @chunks;
 		$cnt++;
 
-		($yval,$xval) = split/ /,$latlon;
+		($yval,$xval,$zval) = split/ /,$latlon;
 		if (not defined $yval ){
 			print "Error - in $nndesc file, line $. - no latitude given for ID $idval\n";
 			next;
@@ -994,6 +1022,10 @@ sub read_file {
 			next;
 		}
 		$variable->{$idval}{x}=$xval;
+		if ($zval){
+			print "Error - in $nndesc file, line $. - extra text after longitude: $zval (space instead of tab?)\n";
+			next;
+		}
 
 		$label = shift @chunks || "";
 		$variable->{$idval}{label} = $label;
@@ -1022,6 +1054,10 @@ sub read_core_nodes {
 
 sub read_no_way_back {
 	read_file('no way back nodes','NoWayBack',\%nowayback);
+}
+
+sub read_no_expected_route {
+	read_file('no expected route nodes','NoExpectedRoute',\%noexpectedroute);
 }
 
 
@@ -1167,6 +1203,104 @@ sub restrictionsbynode {
 #	print "bynode 164166: ",Dumper %restrictbynod{164166};
 }
 
+sub rotoff { # create a 'rotating' increasing offset 
+	my $n = shift;
+	return ($n % 2)*(2-($n % 4))*int(($n+3)/4);
+}
+
+sub createGPX {
+	my $gpxhdr = << 'END';
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="nzogps node_net.pl" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
+END
+	print STDERR "create GPX file\n";
+	my $fn = "${basefile}_routing.gpx";
+
+	if ( !open $gpxfile, '>', $fn ){
+		print STDERR "couldn't create file $fn\n";
+		return;
+	}
+	print $gpxfile $gpxhdr;
+	for my $wp (keys %corenodes){
+		my $x = $bynodid{$wp}{x};
+		my $y = $bynodid{$wp}{y};
+		my $l = $corenodes{$wp}{label};
+		print $gpxfile "<wpt lat=\"$x\" lon=\"$y\">\n\t<name>CorePt-$l</name>\n</wpt>\n";
+	}
+}
+
+
+
+sub emitGPXtrk {
+	my $np = shift;
+	my $rp = shift;
+	my $llshift = 0.00005;
+
+	if (!$gpxfile){
+		createGPX();
+	}
+	$colourcnt = ($colourcnt + 1) % 16;	#cycle through available Garmin colours
+	my $x0 = rotoff($colourcnt);		# add an offset to tracks to make each one clearer
+	my $y0 = rotoff($colourcnt+1);
+	if($debug{'emit_GPXtrk'}) {print "GPX:  np: $#$np rp:\t$#$rp\n"}
+
+	print $gpxfile "<trk><name>$np->[0]-$np->[-1]</name>\n";
+	print $gpxfile "\t<desc>";
+	for my $cnt (0..$#$np){
+		my $rl = $rp->[$cnt]{label}[0] || 'UnDeF';
+		my $rr = $rp->[$cnt]{roadid} || 'UnDeF';
+		my $summary = "$np->[$cnt]\t$rr\t$rl";
+		print $gpxfile " $summary";
+		if($debug{'emit_GPXtrk'}) {print "gpxt: $cnt $summary \n"}
+	}
+	print $gpxfile "\t</desc>\n";
+	print $gpxfile '	<extensions><gpxx:TrackExtension xmlns:gpxx="http://www.garmin.com/xmlschemas/GpxExtensions/v3">';
+	print $gpxfile "\t<gpxx:DisplayColor>$colours[$colourcnt]</gpxx:DisplayColor></gpxx:TrackExtension></extensions>\n";
+	print $gpxfile "\t<trkseg>\n";
+	for my $cnt (0..$#$np){
+		my $rnode = $np->[$cnt];
+		my $x = $bynodid{$rnode}{x}+$x0*$llshift;
+		my $y = $bynodid{$rnode}{y}+$y0*$llshift;
+		my $rdpti1;
+		my $rdpti2;
+		print $gpxfile "\t\t<trkpt lat=\"$x\" lon=\"$y\"></trkpt>\n";
+		my $na = $rp->[$cnt]{nodarray};
+		if ( $cnt < $#$np){
+			for my $i (0..$#$na){
+				# print "looking for $rnode and $np->[$cnt+1] - i: $1 na->[i][1] : $na->[$i][1] na->[i][0] : $na->[$i][0]\n";
+				if ($na->[$i][1] == $rnode) {$rdpti1 = $na->[$i][0]};
+				if ($na->[$i][1] == $np->[$cnt+1]) {$rdpti2 = $na->[$i][0]};
+			}
+		}
+#		print "rnode: $rnode nnode: ",defined $np->[$cnt+1] ? $np->[$cnt+1] :'undef'," rdid: $rp->[$cnt]{roadid} rdpti1: ", defined $rdpti1 ? $rdpti1 : 'undef',"  rdpti2: ",defined $rdpti2 ? $rdpti2 : 'undef',"\n";
+		if ( defined $rdpti1 && defined $rdpti2 ){
+			if ( $rdpti1 < $rdpti2 ){
+				for my $i ($rdpti1+1..$rdpti2-1){
+					my $x = $rp->[$cnt]{x}[$i]+$x0*$llshift;
+					my $y = $rp->[$cnt]{y}[$i]+$y0*$llshift;
+					print $gpxfile "\t\t<trkpt lat=\"$x\" lon=\"$y\"></trkpt>\n";
+#					print  "Forward road trkpt $i lat=\"$x\" lon=\"$y\"\n";
+				}
+			} else {
+				print "reverse - rdpti1 $rdpti1 rdpti2 $rdpti2 \n";
+				for my $i (reverse $rdpti2+1..$rdpti1-1){
+					# print STDERR "reverse i=$i\n";
+					my $x = $rp->[$cnt]{x}[$i]+$x0*$llshift;
+					my $y = $rp->[$cnt]{y}[$i]+$y0*$llshift;
+					print $gpxfile "\t\t<trkpt lat=\"$x\" lon=\"$y\"></trkpt>\n";
+#					print "Reverse road trkpt $i lat=\"$x\" lon=\"$y\"\n";
+				}
+			}
+		}
+		if($debug{'emit_GPXtrk'}) {
+			print "emitGPXtrk: nodarray:\n";
+			dump_nodarray($rp->[$cnt]{nodarray});
+		}
+	}
+	print $gpxfile "\t</trkseg>\n";
+	print $gpxfile "</trk>\n";
+}
+
 sub traverseroute {
 	my $vp = shift; # visited points pointer
 	my $np = shift; # node list pointer
@@ -1178,66 +1312,134 @@ sub traverseroute {
 	my @reta;
 	my $rdcnt = 0;
 	my $nodidx;
-	my $dirr;
+	my $rddir;
 
+	my $debugthis = $debug{'traverse_route'} && ( $debug{'traverse_route'} == 1 || grep {/$debug{'traverse_route'}/} ($np->[0],$fnod)); #this is probably wrongas $nod varies
+	if ($debugthis){ 
+		my $bnrsz = scalar(@{$bynodid{$nod}{rds}});
+		print "tr - nod: $nod fnod: $fnod bynodid{nod) has $bnrsz entries\n";
+	}
 	$vp->{$nod}=1;
 	for my $connroad (@{$bynodid{$nod}{rds}}) {
+		$rddir=0;
+		my %nodindex;
 		my $rdlbl = $$connroad{label}[0] || '';
-		if ($debug{'traverse_route'}) { print "rdlbl: $rdlbl\n"; }
-		if ($debug{'traverse_route'}) { print "routeprm: ", Dumper $connroad->{routeparam}; }
+		my $rdid = $$connroad{roadid} || 'UnDef';
+		if ($debugthis) { print "tr - nod: $nod fnod: $fnod rdid: $rdid rdlbl: $rdlbl\n"; }
+		if ($debugthis) { print "tr - nod: $nod fnod: $fnod routeprm: ", Dumper $connroad->{routeparam}; }
 		if ($connroad->{routeparam}){
 			my @routeprm = split /,/,$connroad->{routeparam};
-			$dirr = $routeprm[2];
-		} else {
-			$dirr=0;
+			$rddir = $routeprm[2];
 		}
 
 		$rdcnt++;
 #		print Dumper $connroad;
-		if ($debug{'traverse_route'}) { print "road $rdcnt : $connroad->{roadid} $rdlbl\n" }
+		if ($debugthis) { print "road $rdcnt : $connroad->{roadid} $rdlbl\n" }
 		my @nods = $connroad->{nodarray};
 		push @$rp,$connroad;
-#		print Dumper @nods;
+
+		# print STDERR Dumper @nods[0];
+		my $nods0 = $nods[0];
+		for my $i (0..$#$nods0){
+			my $nd = $nods0->[$i];
+			#for my $j(0..$#$nd){
+			#print STDERR "i $i j $j  $nd->[$j] \n";
+				$nodindex{$nd->[1]}=$i;
+		}
+
+
 		for my $rdnode (@nods){
+
 			my @nodes2go;	# nodes that are options to route to?
 			for my $i (0..$#$rdnode){
 				my $rdnode2 = $rdnode->[$i];
-				if ($debug{'traverse_route'}) { print "checking 0-$#$rdnode - node is $rdnode2->[1]\n"; }
+				if ($debugthis) { print "checking 0-$#$rdnode - node is $rdnode2->[1]\n"; }
 				if ( $rdnode2->[1] == $nod ){
-					if ($debug{'traverse_route'}) { print "nodidx is $i\n"; }
+					if ($debugthis) { print "nodidx is $i\n"; }
 					$nodidx = $i;
 					last;
 				}
 			}
-			if ( $nodidx != $#$rdnode ){ 
-				if ($debug{'traverse_route'}) { print "add $nodidx..$#$rdnode to nodes2go\n";}
-				@nodes2go = ( $nodidx..$#$rdnode);
+			if ($debugthis) { 
+				print "nodindex: \n";
+				for my $k (keys %nodindex){
+					print "\t$k\t$nodindex{$k}\n";
+				}
 			}
-			if ( $nodidx > 0 && !$dirr ){ # not a one-way road, and >0 meaning there are nodes available in reverse direction
+			if ( $nodidx != $#$rdnode ){ 
+				if ($debugthis) { print "add $nodidx..$#$rdnode to nodes2go\n";}
+				@nodes2go = ( $nodidx..$#$rdnode);
+				if ($debugthis) { print "nodes2go now @nodes2go\n"}
+			}
+			if ( $nodidx > 0 && !$rddir ){ # not a one-way road, and >0 meaning there are nodes available in reverse direction
 				my $max = $nodidx-1;
-				if ($debug{'traverse_route'}) { print "rev! add 0..$max to nodes2go\n";}
+				if ($debugthis) { print "rev! add 0..$max to nodes2go\n";}
 				push @nodes2go, (0..$max);
 			} else {
-				if ($debug{'traverse_route'}) { print "No back travel. rdid=$$connroad{roadid} node $nod nodidx=$nodidx rdnodecnt=$#$rdnode dirr=$dirr\n";}
+				if ($debugthis) { print "No back travel. rdid=$$connroad{roadid} node $nod nodidx=$nodidx rdnodecnt=$#$rdnode rddir=$rddir\n";}
 			}
 			if ($restrictbynod{$nod}){
 		#		print STDERR "node $nod has restrictions\n", Dumper $restrictbynod{$nod};
 				for my $restrictp (@{$restrictbynod{$nod}}){
-		#			print "rptr0: $restrictp->{trafrds}[0] prev: $prevrd rptr1:  $restrictp->{trafrds}[1] crd: $connroad->{roadid}\n";
+					if ($debugthis) { print "nod $nod restr rd0: $restrictp->{trafrds}[0] prev rd: $prevrd restr rd0: $restrictp->{trafrds}[1] connrd: $connroad->{roadid}\n"}
 					if (defined $prevrd){
 						if (( $restrictp->{trafrds}[0] == $prevrd ) &&
 							( $restrictp->{trafrds}[1] == $connroad->{roadid} ) &&
 							( $restrictp->{trafpts}[0] == $prevnod )) {
-			#					print "deleting $restrictp->{trafpts}[2] from @nodes2go at node $nod\n";
-			#					for my $n (@nodes2go){
-			#						print "n: $n nd: $rdnode->[$n][1]";
-			#					}
-			#					print "\n";
-								@nodes2go = grep {$rdnode->[$_][1] ne $restrictp->{trafpts}[2] } @nodes2go;
-			#					for my $n (@nodes2go){
-			#						print "n: $n nd: $rdnode->[$n][1]";
-			#					}
-			#					print "\n";
+								# need to delete all in this direction
+								# but what about reverse direction?
+								# do we need to delete this node from visited to allow subsequent?
+							my $restridx = $nodindex{$restrictp->{trafpts}[2]};
+							if ( $restridx ){
+								if ($debugthis) { print "rtp2 is $restrictp->{trafpts}[2] restrid is $restridx\n" }
+								my $end;
+								my $send;
+								if (@nodes2go){
+									if ($restridx > $nodidx){
+										while ($nodes2go[-1] >= $restridx ){
+											$end = pop @nodes2go;
+											if ($debugthis) {print "remove last node $end - $rdnode->[$end][1] from nodes2go\n"}
+										}
+									} else {
+										if ($debugthis) { print "restricting @nodes2go\n"; }
+										if ($restridx < $nodidx){
+											while ($nodes2go[0] && ($nodes2go[0] <= $restridx)){
+												$end = shift @nodes2go;
+												if ($debugthis) {print "remove first node $end - $rdnode->[$end][1] from nodes2go\n"}
+											}
+										} else {
+											print "ERROR? should not have equal\n";
+										}
+									}
+								}
+								if ($debugthis) {
+									print "restricted node $restrictp->{trafpts}[2] is index $restridx\n";
+									print "deleting $restrictp->{trafpts}[2] from @nodes2go at node $nod\nrest n2g ";
+									for my $n (@nodes2go){
+										print "n: $n nd: $rdnode->[$n][1] ";
+									}
+									print "\n";
+								}
+							#	@nodes2go = grep {$rdnode->[$_][1] ne $restrictp->{trafpts}[2] } @nodes2go;
+							#	undef $vp->{$nod};
+								
+								if ($debugthis) {
+									print "rest n2g ";
+									for my $n (@nodes2go){
+										print "n: $n nd: $rdnode->[$n][1] ";
+									}
+									print "\n";
+								}
+							} else {
+								print "node $nod restr rd0: $restrictp->{trafrds}[0] prev rd: $prevrd restr rd0: $restrictp->{trafrds}[1] connrd: $connroad->{roadid}\n";
+								print "restridx for $restrictp->{trafpts}[2] not found\n";
+								# print "nodes are:\n";
+								# print Dumper @nods;
+								# print Dumper %nodindex;
+								# for my $rdnode (@nods){
+									# print  $$rdnode[0][1],"\n";
+								# }
+							}
 						}
 					} else {
 						# my $mess = Carp::longmess();
@@ -1251,34 +1453,60 @@ sub traverseroute {
 					}
 				}
 			}
-			if ($debug{'traverse_route'}) { print "nodes2go is @nodes2go\n";}
+			if ($debugthis) { print "nodes2go is @nodes2go\n";}
 			for my $i (@nodes2go){
-				if ($debug{'traverse_route'}) { print "n2g: i is $i.\n";}
 				my $rdnode2 = $rdnode->[$i];
-				if ($fnod > 0 ){
-					if ($rdnode2->[1]==$fnod){
+				if ($debugthis) { print "n2g: i is $i. rdnode2 is @$rdnode2\n";}
+				if ($cmdopts{limit} && $#$np > $cmdopts{limit}) {
+					print "hit point limit\n";
+					if ( $cmdopts{GPX} && grep {/$cmdopts{'GPX'}/} ($np->[0]),$fnod){
+						emitGPXtrk($np,$rp);
+					}
+					return;
+				}
+
+				if ($fnod > 0 ){ # fixed finish node
+					if ($rdnode2->[1]==$fnod){ 
+						if ($debugthis) {print "found node $rdnode2->[1]\n";}
 						push @$np, $$rdnode2[1];
+						if ( $cmdopts{GPX} && grep {/$cmdopts{'GPX'}/} ($np->[0]),$fnod){
+							emitGPXtrk($np,$rp);
+						}
 						return ($vp,$np,$rp);
 					}
 				} else {
 					if (defined $corenodes{$rdnode2->[1]}){
-		#				print "found corenode $rdnode2->[1]\n";
+						if ($debugthis) {print "found corenode $rdnode2->[1]\n";}
 						push @$np, $$rdnode2[1];
+						if ( $cmdopts{GPX} && grep {/$cmdopts{'GPX'}/} ($np->[0]),$fnod){
+							emitGPXtrk($np,$rp);
+						}
 						return ($vp,$np,$rp);
 					}
 				}
 				if (!defined $vp->{$rdnode2->[1]}){
 					push @$np, $rdnode2->[1];
-					if ($debug{'traverse_route'}) { print "traverse $$rdnode2[1]\n";}
+					if ($debugthis) { print "traverse $$rdnode2[1]\n";}
+####				### here it is ###
 					@reta = traverseroute($vp,$np,$rp,$$rdnode2[1],$fnod,$nod,$connroad->{roadid});
 					if ( defined $reta[1]) {
 #						print "return reta: ",Dumper \@reta;
 						return @reta;
 					}
 					pop @$np;
+				}	else {
+					if ($debugthis) { print "tr: vp{$$rdnode2[1]} is set no travrt\n";}
 				}
 			}
 			# end of rdnodes
+		}
+		# output GPX here
+		# I don't understand why $np->[0] is sometimes undefined!!! 
+		# bcoz it was called from findroute that hadn't initialised np with a node
+		#
+		if ($debugthis) { print "tr - nod: $nod fnod: $fnod  rdid: $rdid rdlbl: $rdlbl - loop end\n"; }
+		if ( $cmdopts{GPX} && grep {/$cmdopts{'GPX'}/} ($np->[0]),$fnod){
+			emitGPXtrk($np,$rp);
 		}
 		pop @$rp;
 	}
@@ -1290,6 +1518,7 @@ sub findcoreroute{
 	my @nodes;
 	my @roads;
 	my $cnode;
+
 
 	if (!defined $bynodid{$node1}){
 		print "node $node1 not found\n";
@@ -1305,8 +1534,17 @@ sub findcoreroute{
 		print "node $node1 is a core node\n";
 		return $node1;
 	}
+	
+	if ( $cmdopts{GPX} && grep {/$cmdopts{'GPX'}/} $node1 ){
+		if (!$gpxfile) {
+			createGPX();
+		}
+		my $x = $bynodid{$node1}{x};
+		my $y = $bynodid{$node1}{y};
+		print $gpxfile "<wpt lat=\"$x\" lon=\"$y\">\n\t<name>Target: $node1</name>\n</wpt>\n";
+	}
 
-	(my $vp,my $np,my$rp)=traverseroute({},[],[],$node1,-1);
+	(my $vp,my $np,my$rp)=traverseroute({},[$node1],[],$node1,-1);
 	if ($vp){ 
 		#print "vp: ",Dumper $vp;
 		$cnode = $np->[-1];
@@ -1315,14 +1553,23 @@ sub findcoreroute{
 			# print "$nd ";
 			# $cnode = $nd;
 		# }
-		print "\n";
+		# print "\n";
 
 #		for my $i (0..$#$rp){
 #			my $label = $rp->[$i]{label}[0] || '';
 #			print "rd $i: $label\n";
 #		}
 	} else {
-		print "Route not found between $node1 and core nodes\n";
+		if ($noexpectedroute{$node1}){
+			$noexpectedroute{$node1}{found}=1;
+		} else {
+			print "Route not found between $node1 and core nodes\n";
+			$nocore{$node1}={
+				from => 'core',
+				x => $bynodid{$node1}{x},
+				y => $bynodid{$node1}{y}
+			}
+		}
 	};
 	return $cnode;
 }
@@ -1351,17 +1598,24 @@ sub findroute{
 			print "node 2 - $node2 is a core node\n";
 			return 1;
 		}
+		if ( $cmdopts{GPX} && grep {/$cmdopts{'GPX'}/} $node2 && !$gpxfile){
+			createGPX();
+	}
+
 	} else {
 		if ($corenodes{$node1}){
 			print "node 1 - $node1 is a core node\n";
 			return 1;
 		}
+		if ( $cmdopts{GPX} && grep {/$cmdopts{'GPX'}/} $node2 && !$gpxfile){
+			createGPX();
+		}
 	}
 
-	(my $vp,my $np,my$rp)=traverseroute({},[],[],$node1,$node2);
+	(my $vp,my $np,my$rp)=traverseroute({},[$node1],[],$node1,$node2);
 	if ($vp){ 
 		#print "vp: ",Dumper $vp;
-		print "Route between $node1 and $node2:\n";
+		print "\nRoute between $node1 and $node2:\n";
 #		for my $nd (@$np){
 #			print "$nd ";
 #		}
@@ -1375,11 +1629,16 @@ sub findroute{
 	} else {
 		print "Route not found between $node1 and $node2\n" if not $options->{silent};
 		if ($options->{back}){
-			if (!$corenodes{$node2}){
-				$noreturn{$node2}={
-					from => $node1,
-					x => $bynodid{$node2}{x},
-					y => $bynodid{$node2}{y}
+			if ( $noexpectedroute{$node2}){
+				print "But node $node2 is in can't route back file\n";
+				$noexpectedroute{$node2}{found}=1;
+			} else {
+				if (!$corenodes{$node2}){
+					$noreturn{$node2}={
+						from => $node1,
+						x => $bynodid{$node2}{x},
+						y => $bynodid{$node2}{y}
+					}
 				}
 			}
 		} else {
@@ -1395,8 +1654,8 @@ sub findroute{
 	};
 }
 
+
 sub findallroutes {
-#	my $routept = 30674;
 	my $cnt;
 	my $timest;
 	my $timend;
@@ -1407,8 +1666,8 @@ sub findallroutes {
 	my $firstrow = 1;
 	my $slowthresh = 0.35;
 
-	if ( $cmdopts{s} ){
-		$slowthresh = $cmdopts{s};
+	if ( $cmdopts{slowthresh} ){
+		$slowthresh = $cmdopts{slowthresh};
 		print STDERR "slow threshold = $slowthresh\n";
 	}
 
@@ -1427,7 +1686,7 @@ sub findallroutes {
 		my $chunklabelnode;
 		my $clabel = $nodenets{$row->[3]}{label} || '';
 
-		if ($firstrow && $cmdopts{f}) {	# Dont process largest chunk. Use this for testing logic related to smaller chunks
+		if ($firstrow && $cmdopts{nobigchunk}) {	# Dont process largest chunk. Use this for testing logic related to smaller chunks
 			$firstrow = 0;
 			next;
 		}
@@ -1458,12 +1717,12 @@ sub findallroutes {
 				findroute($nod,$chunklabelnode);
 				findroute($chunklabelnode,$nod);
 			} else {
-				$corenode = findcoreroute($nod);
+				$corenode = findcoreroute($nod); ################ MAIN CALL #########################
 				if ( $corenode ) {
+					my $coretries = 0;
 					if ($corenodes{$corenode}{oneway}){
 						print "core node is oneway\n";
 						my $retnode;
-						my $coretries;
 						print STDERR "found route from $nod to to oneway node $corenode\n";
 						print "found route from $nod to to oneway node $corenode\n";
 						if ( $nowayback{$nod}){
@@ -1509,6 +1768,10 @@ sub findallroutes {
 				}
 			}
 		}
+		if ( $cmdopts{GPX} && $gpxfile ){
+			print $gpxfile "</gpx>\n";
+			close($gpxfile);
+		}
 	}
 
 	$timend = localtime;
@@ -1528,18 +1791,44 @@ sub findallroutes {
 	}
 	close $csvf;
 
+	$fn = "${basefile}_noReturn.csv";
+	if ( !open $csvf, '>', $fn ){
+		print STDERR "csv file $fn not created\n";
+		return;
+
 	if (%noreturn){
-		$fn = "${basefile}_NoReturn.csv";
-		if ( !open $csvf, '>', $fn ){
-			print STDERR "csv file $fn not created\n";
-			return;
-		}
 		for my $key (keys %noreturn){
 			print $csvf "$noreturn{$key}->{y},$noreturn{$key}->{x},$key,$noreturn{$key}->{from}\n";
 		}
 		close $csvf;
+	} else {
+		print $csvf "";
+		}
 	}
-}
+
+	$fn = "${basefile}_noCore.csv";
+	if ( !open $csvf, '>', $fn ){
+		print STDERR "csv file $fn not created\n";
+		return;
+	}
+	if (%nocore){
+		for my $key (keys %nocore){
+			print $csvf "$nocore{$key}->{y},$nocore{$key}->{x},$key,$nocore{$key}->{from}\n";
+		}
+		close $csvf;
+	} else {
+		print $csvf "";
+		}
+	}
+
+	if (%noexpectedroute){
+		for my $key (keys %noexpectedroute){
+			if (!$noexpectedroute{$key}{found}){
+				my $label = $noexpectedroute{$key}->{label} || "";
+				print "Node $key - $label on line $noexpectedroute{$key}->{label} in 'no expected route' file was not found to be unroutable\n";
+			}
+		}
+	}
 
 
 sub connected_nodes{
@@ -1550,6 +1839,7 @@ sub connected_nodes{
 	my $maxnod = max(keys %bynodid);
 	my $maxnodw = max(length($maxnod),length($stlbl));
 	my $minnod = min(keys %bynodid);
+	my $toprint = 0;
 
 	print "$nodcnt nodes total from $minnod to $maxnod\n";
 #	print Dumper %nodenets;
@@ -1573,6 +1863,7 @@ sub connected_nodes{
 	for my $row ( @noddata ) {
 		my $label = '';
 		my $clabel = $nodenets{$row->[3]}{label} || '';
+		if ( $row->[3] eq '' ) { $toprint++ };
 		my $rd0 = @{$bynodid{$row->[0]}{rds}}[0];
 		if ( defined %{$rd0}{label}->[0] ){
 			$label = %{$rd0}{label}->[0];
@@ -1592,26 +1883,27 @@ sub connected_nodes{
 		} @noddata )
 	{
 		my $clabel = $nodenets{$row->[3]}{label} || '';
-		if ($firstrow) {
+		if ($firstrow && $toprint) {
 			$firstrow = 0;
 			printf("%*s %*s %*s %*s %*s %*s %*s\n",$maxnodw, $stlbl, $fldlen{netw}, "NetSz", $maxnodw, "Border",9,"StNdX",9,"StNdY",$fldlen{rdname},$rdnmlbl,$fldlen{chunkname},$netclbl);
 		}
-		if (( $row->[3] eq '' ) || $cmdopts{P}){
+		if (( $row->[3] eq '' ) || $cmdopts{printall}){
 			printf("%*d %*d %*d %.5f %.5f %*s %*s\n",$maxnodw, $row->[0], $fldlen{netw}, $row->[1], $maxnodw, $row->[2],$bynodid{$row->[0]}{x},$bynodid{$row->[0]}{y},$fldlen{rdname},$row->[5],$fldlen{chunkname}, $clabel);
 		}
 	}
 }
 
+
 sub usage {
-	die "Usage: $0 -p \\path\\mapfile.mp\n\t-P prints all node nets\n\t-s specifies slow threshold\n\t-F find routes to and from all nodes\n\t-f except largest chunk\n";
+	die "Usage: $0 \\path\\mapfile.mp\n\t-p prints all node nets\n\t-s 0.x specifies slow threshold in seconds\n\t-f find routes to and from all nodes
+	-b except largest chunk\n\t-g [xxx] create GPX files of tried routes xxx is regex for what gets logged.\n\t-m xx limit length of attempted route to xx nodes";
 }
+
 
 ##### Main program starts...
 
-getopts("ls:xpPdFf", \%cmdopts);
-if (!($cmdopts{l})){
-	$cmdopts{l}=1;
-}
+GetOptions(\%cmdopts,'linzid|l','slowthresh|s=f','printall|p','findall|f','nobigchunk|b','GPX|g:s','limit|m=i');
+
 $basedir = File::Spec->curdir();
 
 usage() if (! defined $ARGV[0] || $ARGV[0] eq "");
@@ -1671,26 +1963,10 @@ $byid = \%bylinzid;
 
 	read_core_nodes();
 	read_no_way_back();
-	if ($cmdopts{F}){
+	read_no_expected_route();
+	if ($cmdopts{findall}){
 		findallroutes();
 	}
 
-#	print "Core nodes: ",Dumper %corenodes;
-
-
-
-	# todo:
-#	add routing restrictions
-
 	#findroute(162592,167673);
 	#findroute(167669,167666);
-
-	# for my $nod ([]){ #(15997,16098,23337,27273,22414){
-		# my $start_time = [gettimeofday];
-		# my $corenode = findcoreroute($nod);
-		# if ( $corenode ) {
-			# findroute($corenode,$nod);
-		# }
-		# my $elapsed = tv_interval($start_time);
-		# printf "%.4f sec\n",$elapsed;
-	# }
